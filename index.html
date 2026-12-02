@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocFlow Pro • Extrator de PDFs para Planilha</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #111827;
+      --card-2: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #10b981;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 24px; line-height: 1.5; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; }
+    h1 { font-size: 1.6rem; font-weight: 700; }
+    .subtitle { color: var(--muted); font-size: 0.95rem; }
+    .badge { background: rgba(56, 189, 248, 0.14); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.35); padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+    .dropzone {
+      border: 2px dashed var(--border);
+      background: var(--card);
+      border-radius: 14px;
+      padding: 36px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: 0.2s ease;
+      margin-bottom: 20px;
+    }
+    .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: rgba(56, 189, 248, 0.06); }
+    .dropzone p { color: var(--muted); margin-top: 6px; font-size: 0.9rem; }
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+      background: var(--card); border: 1px solid var(--border); padding: 14px 16px; border-radius: 12px; margin-bottom: 20px;
+    }
+    .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    select, input[type="text"] {
+      background: var(--card-2); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 12px; border-radius: 8px; font-size: 0.9rem; outline: none;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    button {
+      border: none; border-radius: 8px; padding: 10px 16px; font-weight: 600; font-size: 0.9rem;
+      cursor: pointer; transition: 0.15s ease;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--accent-2); color: #052e16; }
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn-secondary { background: var(--card-2); color: var(--text); border: 1px solid var(--border); }
+    .btn-secondary:hover:not(:disabled) { border-color: var(--accent); }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .metric { background: var(--card); border: 1px solid var(--border); padding: 16px; border-radius: 12px; }
+    .metric-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .metric-val { font-size: 1.35rem; font-weight: 700; margin-top: 4px; }
+    .pos { color: var(--accent-2); }
+    .neg { color: var(--danger); }
+    .table-wrap { background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th { background: var(--card-2); color: #e2e8f0; text-align: left; padding: 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    td { padding: 10px 12px; border-bottom: 1px solid rgba(51, 65, 85, 0.5); vertical-align: middle; }
+    td[contenteditable="true"] { background: rgba(15, 23, 42, 0.45); }
+    td[contenteditable="true"]:focus { outline: 1px solid var(--accent); background: rgba(56, 189, 248, 0.08); }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .status-msg { margin-top: 12px; font-size: 0.88rem; color: var(--muted); }
+    .empty { text-align: center; padding: 36px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>DocFlow Pro</h1>
+        <p class="subtitle">Extrator de PDFs (extratos, notas, comprovantes) para Excel (.xlsx) e CSV</p>
+      </div>
+      <span class="badge">100% no navegador • Sem envio externo</span>
+    </header>
+
+    <div id="dropzone" class="dropzone">
+      <strong>Clique aqui ou arraste seus arquivos PDF</strong>
+      <p>Selecione um ou múltiplos PDFs com texto selecionável. Você pode editar qualquer célula antes de exportar.</p>
+      <input id="fileInput" type="file" accept="application/pdf" multiple hidden />
+    </div>
+
+    <div class="controls">
+      <div class="filters">
+        <input id="searchInput" type="text" placeholder="Buscar descrição, data ou arquivo..." />
+        <select id="typeFilter">
+          <option value="ALL">Todos os lançamentos</option>
+          <option value="IN">Entradas (+)</option>
+          <option value="OUT">Saídas (-)</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button id="btnClear" class="btn-secondary" disabled>Limpar</button>
+        <button id="btnCsv" class="btn-secondary" disabled>Baixar CSV</button>
+        <button id="btnXlsx" class="btn-primary" disabled>Baixar Excel (.xlsx)</button>
+      </div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric">
+        <div class="metric-label">Registros</div>
+        <div id="mCount" class="metric-val">0</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Total Entradas (+)</div>
+        <div id="mIn" class="metric-val pos">R$ 0,00</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Total Saídas (-)</div>
+        <div id="mOut" class="metric-val neg">R$ 0,00</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Saldo Líquido</div>
+        <div id="mNet" class="metric-val">R$ 0,00</div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Arquivo</th>
+            <th>Pág.</th>
+            <th>Data</th>
+            <th>CPF/CNPJ</th>
+            <th>Categoria</th>
+            <th>Descrição (editável)</th>
+            <th class="num">Valor (R$)</th>
+            <th>Ação</th>
+          </tr>
+        </thead>
+        <tbody id="tbody">
+          <tr><td colspan="8" class="empty">Nenhum PDF processado ainda.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div id="statusMsg" class="status-msg"></div>
+  </div>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+    let rows = [];
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const tbody = document.getElementById("tbody");
+    const searchInput = document.getElementById("searchInput");
+    const typeFilter = document.getElementById("typeFilter");
+    const btnXlsx = document.getElementById("btnXlsx");
+    const btnCsv = document.getElementById("btnCsv");
+    const btnClear = document.getElementById("btnClear");
+    const statusMsg = document.getElementById("statusMsg");
+
+    function formatBRL(value) {
+      return Number(value || 0).toLocaleString("pt-BR", {
+        style: "currency",
+        currency: "BRL",
+      });
+    }
+
+    function parseBRLNumber(rawStr) {
+      if (!rawStr) return null;
+      let s = String(rawStr).trim();
+      let sign = 1;
+      if (s.endsWith("D") || s.endsWith("d") || s.startsWith("-") || s.includes("(-)")) {
+        sign = -1;
+      }
+      s = s.replace(/[^\d,\.]/g, "");
+      if (!s) return null;
+      if (s.includes(",") && s.includes(".")) {
+        if (s.lastIndexOf(",") > s.lastIndexOf(".")) {
+          s = s.replace(/\./g, "").replace(",", ".");
+        } else {
+          s = s.replace(/,/g, "");
+        }
+      } else if (s.includes(",")) {
+        s = s.replace(",", ".");
+      }
+      const num = parseFloat(s);
+      if (Number.isNaN(num)) return null;
+      return Math.round(num * sign * 100) / 100;
+    }
+
+    function categorize(line, val) {
+      const t = line.toLowerCase();
+      if (t.includes("pix") || t.includes("ted") || t.includes("doc") || t.includes("transfer")) return "Transferência / PIX";
+      if (t.includes("boleto") || t.includes("fatura") || t.includes("darf") || t.includes("das") || t.includes("guia")) return "Boleto / Tributo";
+      if (t.includes("tarifa") || t.includes("iof") || t.includes("juros") || t.includes("encargo")) return "Tarifa / Encargo";
+      if (t.includes("nota") || t.includes("nf-e") || t.includes("nfs-e") || t.includes("servi") || t.includes("venda")) return "Nota / Serviço";
+      return val >= 0 ? "Entrada" : "Saída";
+    }
+
+    function parseLinesToRows(fileName, pageNum, text, defaultDoc) {
+      const extracted = [];
+      const ignoreTerms = ["saldo anterior", "saldo atual", "saldo final", "total geral", "subtotal", "página ", "pagina "];
+      const valRegex = /(?:R\$\s*)?-?\d{1,3}(?:\.\d{3})*,\d{2}(?:\s*[DCdc])?/g;
+      const dateRegex = /\b(\d{2}\/\d{2}\/\d{4}|\d{2}\/\d{2}\/\d{2})\b/;
+      const docRegex = /\b(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2})\b/;
+
+      let currentDate = "";
+      const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+
+      for (const line of lines) {
+        if (line.length < 6) continue;
+        const lower = line.toLowerCase();
+        if (ignoreTerms.some((term) => lower.includes(term))) continue;
+
+        const dateMatch = line.match(dateRegex);
+        if (dateMatch) currentDate = dateMatch[1];
+
+        const matches = [...line.matchAll(valRegex)];
+        if (!matches.length) continue;
+
+        const chosen = matches.length >= 2 && dateMatch ? matches[matches.length - 2] : matches[matches.length - 1];
+        const value = parseBRLNumber(chosen[0]);
+        if (value === null || value === 0) continue;
+
+        const docMatch = line.match(docRegex);
+        const doc = docMatch ? docMatch[1] : defaultDoc;
+
+        let desc = line;
+        if (dateMatch) desc = desc.replace(dateMatch[0], "");
+        if (docMatch) desc = desc.replace(docMatch[0], "");
+        for (const m of matches) desc = desc.replace(m[0], "");
+        desc = desc.replace(/R\$/g, "").replace(/\s{2,}/g, " ").replace(/^[\s\-|•:]+|[\s\-|•:]+$/g, "").trim();
+        if (!desc) desc = "Lançamento identificado";
+
+        extracted.push({
+          id: crypto.randomUUID(),
+          arquivo: fileName,
+          pagina: pageNum,
+          data: currentDate,
+          documento: doc,
+          categoria: categorize(line, value),
+          descricao: desc.slice(0, 160),
+          valor: value,
+        });
+      }
+      return extracted;
+    }
+
+    async function extractPdfFile(file) {
+      const buffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+      let fullTextPages = [];
+      let allText = "";
+
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        let lastY = null;
+        let pageText = "";
+
+        for (const item of content.items) {
+          if (!("str" in item)) continue;
+          const y = item.transform ? Math.round(item.transform[5]) : null;
+          if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+            pageText += "\n";
+          } else if (pageText && !pageText.endsWith("\n") && !pageText.endsWith(" ")) {
+            pageText += " ";
+          }
+          pageText += item.str;
+          lastY = y;
+        }
+        fullTextPages.push({ pageNum: p, text: pageText });
+        allText += "\n" + pageText;
+      }
+
+      const cnpjMatch = allText.match(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/);
+      const cpfMatch = allText.match(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/);
+      const defaultDoc = cnpjMatch ? cnpjMatch[0] : (cpfMatch ? cpfMatch[0] : "-");
+
+      const items = [];
+      for (const { pageNum, text } of fullTextPages) {
+        items.push(...parseLinesToRows(file.name, pageNum, text, defaultDoc));
+      }
+      return items;
+    }
+
+    function getFilteredRows() {
+      const q = searchInput.value.trim().toLowerCase();
+      const t = typeFilter.value;
+      return rows.filter((r) => {
+        if (t === "IN" && r.valor <= 0) return false;
+        if (t === "OUT" && r.valor >= 0) return false;
+        if (!q) return true;
+        return (
+          r.arquivo.toLowerCase().includes(q) ||
+          r.data.toLowerCase().includes(q) ||
+          r.descricao.toLowerCase().includes(q) ||
+          r.categoria.toLowerCase().includes(q)
+        );
+      });
+    }
+
+    function render() {
+      const visible = getFilteredRows();
+      const sumIn = visible.filter((r) => r.valor > 0).reduce((acc, r) => acc + r.valor, 0);
+      const sumOut = visible.filter((r) => r.valor < 0).reduce((acc, r) => acc + r.valor, 0);
+      const sumNet = sumIn + sumOut;
+
+      document.getElementById("mCount").textContent = String(visible.length);
+      document.getElementById("mIn").textContent = formatBRL(sumIn);
+      document.getElementById("mOut").textContent = formatBRL(sumOut);
+      document.getElementById("mNet").textContent = formatBRL(sumNet);
+
+      const hasRows = rows.length > 0;
+      btnXlsx.disabled = !hasRows;
+      btnCsv.disabled = !hasRows;
+      btnClear.disabled = !hasRows;
+
+      if (!visible.length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="empty">${hasRows ? "Nenhum registro corresponde ao filtro." : "Nenhum PDF processado ainda."}</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = visible.map((r) => `
+        <tr data-id="${r.id}">
+          <td>${escapeHtml(r.arquivo)}</td>
+          <td>${r.pagina}</td>
+          <td contenteditable="true" data-field="data">${escapeHtml(r.data)}</td>
+          <td contenteditable="true" data-field="documento">${escapeHtml(r.documento)}</td>
+          <td contenteditable="true" data-field="categoria">${escapeHtml(r.categoria)}</td>
+          <td contenteditable="true" data-field="descricao">${escapeHtml(r.descricao)}</td>
+          <td class="num ${r.valor < 0 ? "neg" : "pos"}" contenteditable="true" data-field="valor">${r.valor.toFixed(2).replace(".", ",")}</td>
+          <td><button class="btn-secondary" style="padding:4px 8px;font-size:0.78rem;" onclick="deleteRow('${r.id}')">✕</button></td>
+        </tr>
+      `).join("");
+
+      tbody.querySelectorAll("td[contenteditable='true']").forEach((cell) => {
+        cell.addEventListener("blur", () => {
+          const tr = cell.closest("tr");
+          const id = tr.dataset.id;
+          const field = cell.dataset.field;
+          const item = rows.find((x) => x.id === id);
+          if (!item) return;
+
+          if (field === "valor") {
+            const parsed = parseBRLNumber(cell.textContent);
+            if (parsed !== null) item.valor = parsed;
+          } else {
+            item[field] = cell.textContent.trim();
+          }
+          render();
+        });
+      });
+    }
+
+    function deleteRow(id) {
+      rows = rows.filter((r) => r.id !== id);
+      render();
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function handleFiles(fileList) {
+      const pdfs = [...fileList].filter((f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
+      if (!pdfs.length) {
+        statusMsg.textContent = "Selecione arquivos no formato PDF.";
+        return;
+      }
+      statusMsg.textContent = `Processando ${pdfs.length} arquivo(s)...`;
+      let added = 0;
+      let skipped = [];
+
+      for (const file of pdfs) {
+        try {
+          const items = await extractPdfFile(file);
+          if (!items.length) skipped.push(file.name);
+          rows.push(...items);
+          added += items.length;
+        } catch (err) {
+          skipped.push(`${file.name} (erro de leitura)`);
+        }
+      }
+
+      render();
+      let msg = `${added} registro(s) extraído(s).`;
+      if (skipped.length) msg += ` Sem texto/valores detectados: ${skipped.join(", ")}.`;
+      statusMsg.textContent = msg;
+    }
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => handleFiles(e.target.files));
+    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      handleFiles(e.dataTransfer.files);
+    });
+
+    searchInput.addEventListener("input", render);
+    typeFilter.addEventListener("change", render);
+
+    btnClear.addEventListener("click", () => {
+      rows = [];
+      fileInput.value = "";
+      statusMsg.textContent = "";
+      render();
+    });
+
+    btnCsv.addEventListener("click", () => {
+      const header = ["Arquivo", "Pagina", "Data", "Documento", "Categoria", "Descricao", "Valor"];
+      const lines = [header.join(";")];
+      for (const r of rows) {
+        lines.push([
+          `"${r.arquivo.replace(/"/g, '""')}"`,
+          r.pagina,
+          `"${r.data.replace(/"/g, '""')}"`,
+          `"${r.documento.replace(/"/g, '""')}"`,
+          `"${r.categoria.replace(/"/g, '""')}"`,
+          `"${r.descricao.replace(/"/g, '""')}"`,
+          r.valor.toFixed(2).replace(".", ","),
+        ].join(";"));
+      }
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `DocFlow_Extracao_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    btnXlsx.addEventListener("click", () => {
+      const exportData = rows.map((r) => ({
+        Arquivo: r.arquivo,
+        Pagina: r.pagina,
+        Data: r.data,
+        Documento: r.documento,
+        Categoria: r.categoria,
+        Descricao: r.descricao,
+        "Valor (R$)": r.valor,
+      }));
+      const ws = XLSX.utils.json_to_sheet(exportData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Lancamentos");
+      XLSX.writeFile(wb, `DocFlow_Extracao_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    });
+  </script>
+</body>
+</html>
